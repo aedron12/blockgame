@@ -27,3 +27,8 @@ dotnet run
 
 Audio is mixed in real time using NAudio. If Windows has no available audio
 output device, the game displays a warning and continues without sound.
+# Android remake
+
+The Android remake is in [AndroidApp](./AndroidApp/README.md). It is a .NET MAUI Android app with touch controls, BepuPhysics collisions and collapsing blocks, procedural music and sound effects, procedural map chunks, towers, friends, and wandering snails.
+
+my change
