@@ -689,15 +689,19 @@ internal sealed class GameWorld : IDrawable
         var point = ToScreen(_playerX, _playerY, 0, bounds, scale);
         var size = PerspectiveScale(_playerX, _playerY);
         var bob = MathF.Sin(_animationTime * 5) * 1.5f * size;
+        var inputMagnitude = MathF.Sqrt(_moveHorizontal * _moveHorizontal + _moveVertical * _moveVertical);
+        var legSwing = MathF.Sin(_animationTime * 12) * 4 * size * Math.Min(inputMagnitude, 1);
+        var leftFootLift = MathF.Max(0, legSwing) * 0.45f;
+        var rightFootLift = MathF.Max(0, -legSwing) * 0.45f;
         canvas.FillColor = Color.FromArgb("#65776F");
         canvas.FillEllipse(point.X - 13 * size, point.Y + 2 * size, 26 * size, 7 * size);
 
         canvas.StrokeColor = Color.FromArgb("#40645D");
         canvas.StrokeSize = 3 * size;
         canvas.DrawLine(point.X - 3 * size, point.Y - 9 * size + bob,
-            point.X - 4 * size, point.Y + 1 * size);
+            point.X - 4 * size - legSwing, point.Y + 1 * size - leftFootLift);
         canvas.DrawLine(point.X + 3 * size, point.Y - 9 * size + bob,
-            point.X + 4 * size, point.Y + 1 * size);
+            point.X + 4 * size + legSwing, point.Y + 1 * size - rightFootLift);
         canvas.DrawLine(point.X - 7 * size, point.Y - 20 * size + bob,
             point.X - 11 * size, point.Y - 11 * size + bob);
         canvas.DrawLine(point.X + 7 * size, point.Y - 20 * size + bob,
