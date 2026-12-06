@@ -34,8 +34,10 @@ internal sealed class GameWorld : IDrawable
 
     private readonly Dictionary<(int X, int Y), WorldChunk> _chunks = [];
     private readonly Dictionary<(int X, int Y), Snail> _snails = [];
+    private readonly HashSet<(int X, int Y)> _killedSnailRegions = [];
     private readonly List<Arrow> _arrows = [];
     private readonly List<Friend> _friends = [];
+    private readonly List<Puddle> _puddles = [];
     private readonly List<RenderItem> _renderItems = [];
     private float _playerX = ChunkSize / 2f;
     private float _playerY = ChunkSize / 2f + 280;
@@ -51,6 +53,7 @@ internal sealed class GameWorld : IDrawable
     private int _currentChunkX = int.MinValue;
     private int _currentChunkY = int.MinValue;
     private int _hitPoints = StartingHitPoints;
+    private int _snailsKilled;
     private string _message = "A quiet little world, waiting to be rearranged.";
     private float _messageTime = 5;
 
@@ -117,6 +120,7 @@ internal sealed class GameWorld : IDrawable
         TryToppleTower();
         UpdateTowers(elapsed);
         UpdateArrows(elapsed);
+        UpdatePuddles(elapsed);
         UpdateSnails(elapsed);
         UpdateFollowers(elapsed);
         _messageTime = Math.Max(0, _messageTime - elapsed);
@@ -181,6 +185,12 @@ internal sealed class GameWorld : IDrawable
                 friend.X, friend.Y, Friend: friend));
         }
 
+        foreach (var puddle in _puddles)
+        {
+            _renderItems.Add(new RenderItem(ForwardDistance(puddle.X, puddle.Y), RenderItemKind.Puddle,
+                puddle.X, puddle.Y, Puddle: puddle));
+        }
+
         foreach (var snail in _snails.Values)
         {
             _renderItems.Add(new RenderItem(ForwardDistance(snail.X, snail.Y), RenderItemKind.Snail,
@@ -220,6 +230,9 @@ internal sealed class GameWorld : IDrawable
                     break;
                 case RenderItemKind.Friend:
                     DrawFriend(canvas, dirtyRect, scale, item.Friend!);
+                    break;
+                case RenderItemKind.Puddle:
+                    DrawPuddle(canvas, dirtyRect, scale, item.Puddle!);
                     break;
                 case RenderItemKind.Snail:
                     DrawSnail(canvas, dirtyRect, scale, item.Snail!);
@@ -290,7 +303,7 @@ internal sealed class GameWorld : IDrawable
             {
                 var key = (x, y);
                 desired.Add(key);
-                if (!_snails.ContainsKey(key))
+                if (!_snails.ContainsKey(key) && !_killedSnailRegions.Contains(key))
                 {
                     _snails.Add(key, CreateSnail(x, y));
                 }
@@ -671,6 +684,17 @@ internal sealed class GameWorld : IDrawable
         canvas.FillEllipse(point.X + 12 * size, point.Y - 16 * size, 4 * size, 4 * size);
     }
 
+    private void DrawPuddle(ICanvas canvas, RectF bounds, float scale, Puddle puddle)
+    {
+        var point = ToScreen(puddle.X, puddle.Y, 0, bounds, scale);
+        var size = Math.Clamp(scale * PerspectiveScale(puddle.X, puddle.Y), 0.45f, 1.5f);
+        var opacity = Math.Clamp(1 - puddle.Age / Puddle.Duration, 0, 1);
+        canvas.FillColor = Color.FromRgba(0.32f, 0.72f, 0.38f, opacity);
+        canvas.FillEllipse(point.X - 15 * size, point.Y + 2 * size, 30 * size, 8 * size);
+        canvas.FillColor = Color.FromRgba(0.62f, 0.86f, 0.55f, opacity * 0.65f);
+        canvas.FillEllipse(point.X - 7 * size, point.Y + 3 * size, 10 * size, 3 * size);
+    }
+
     private void DrawArrow(ICanvas canvas, RectF bounds, float scale, Arrow arrow)
     {
         var start = ToScreen(arrow.X, arrow.Y, 0, bounds, scale);
@@ -726,13 +750,15 @@ internal sealed class GameWorld : IDrawable
     private void DrawHud(ICanvas canvas, RectF bounds)
     {
         canvas.FillColor = Color.FromArgb("#F4F1E8");
-        canvas.FillRectangle(12, 12, Math.Min(bounds.Width - 24, 246), 72);
+        canvas.FillRectangle(12, 12, Math.Min(bounds.Width - 24, 246), 90);
         canvas.FontColor = Color.FromArgb("#48564F");
         canvas.FontSize = 15;
         canvas.DrawString("LITTLE BLOCKS", 22, 17, 220, 22, HorizontalAlignment.Left, VerticalAlignment.Center);
         canvas.FontSize = 12;
-        canvas.DrawString($"Health  {_hitPoints:N0}", 22, 43, 210, 18, HorizontalAlignment.Left, VerticalAlignment.Center);
-        canvas.DrawString($"Friends  {_friends.Count(friend => friend.Following)}", 22, 61, 210, 18,
+        canvas.DrawString($"Health  {_hitPoints:N0}", 22, 41, 210, 18, HorizontalAlignment.Left, VerticalAlignment.Center);
+        canvas.DrawString($"Friends  {_friends.Count(friend => friend.Following)}", 22, 59, 210, 18,
+            HorizontalAlignment.Left, VerticalAlignment.Center);
+        canvas.DrawString($"Snails killed  {_snailsKilled:N0}", 22, 77, 210, 18,
             HorizontalAlignment.Left, VerticalAlignment.Center);
 
         if (_messageTime > 0)
@@ -930,8 +956,18 @@ internal sealed class GameWorld : IDrawable
 
     private void UpdateSnails(float elapsed)
     {
-        foreach (var snail in _snails.Values)
+        foreach (var pair in _snails.ToArray())
         {
+            var snail = pair.Value;
+            if (Distance(_playerX, _playerY, snail.X, snail.Y) < 30)
+            {
+                _snails.Remove(pair.Key);
+                _killedSnailRegions.Add(pair.Key);
+                _puddles.Add(new Puddle(snail.X, snail.Y));
+                _snailsKilled++;
+                continue;
+            }
+
             var deltaX = snail.TargetX - snail.X;
             var deltaY = snail.TargetY - snail.Y;
             var distance = MathF.Sqrt(deltaX * deltaX + deltaY * deltaY);
@@ -947,6 +983,19 @@ internal sealed class GameWorld : IDrawable
             if (travel >= distance)
             {
                 snail.ChooseTarget();
+            }
+        }
+    }
+
+    private void UpdatePuddles(float elapsed)
+    {
+        for (var index = _puddles.Count - 1; index >= 0; index--)
+        {
+            var puddle = _puddles[index];
+            puddle.Age += elapsed;
+            if (puddle.Age >= Puddle.Duration)
+            {
+                _puddles.RemoveAt(index);
             }
         }
     }
@@ -985,6 +1034,7 @@ internal sealed class GameWorld : IDrawable
         Tower,
         FallenBlock,
         Friend,
+        Puddle,
         Snail,
         Arrow,
         Player
@@ -1003,6 +1053,7 @@ internal sealed class GameWorld : IDrawable
         int Levels = 0,
         FallenBlock? FallenBlock = null,
         Friend? Friend = null,
+        Puddle? Puddle = null,
         Snail? Snail = null,
         Arrow? Arrow = null);
 
@@ -1081,6 +1132,15 @@ internal sealed class GameWorld : IDrawable
         public float Y = y;
         public Color Color { get; } = color;
         public bool Following;
+    }
+
+    private sealed class Puddle(float x, float y)
+    {
+        public const float Duration = 2;
+
+        public float X { get; } = x;
+        public float Y { get; } = y;
+        public float Age;
     }
 
     private sealed class Snail
