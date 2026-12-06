@@ -1,0 +1,15 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "EggTimer: Run",
+            "type": "coreclr",
+            "request": "launch",
+            "preLaunchTask": "EggTimer: Build",
+            "program": "${workspaceFolder}/bin/Debug/net8.0-windows/EggTimer.dll",
+            "cwd": "${workspaceFolder}",
+            "console": "internalConsole",
+            "stopAtEntry": false
+        }
+    ]
+}
